@@ -104,6 +104,29 @@ pixi install
 #### OPEN-DARTS
 - OpenDarts (1.1.3) [open_darts-1.1.3-cp312-cp312-linux_x86_64.whl] (default)
 
+#### EPANET minewater example (preparation)
+
+The minewater example includes a converter for creating a candidate payload
+for `examples/epanet_simple_model/main.py`. Give it the actual first day of
+the demand schedule; the example date below is illustrative:
+
+```shell
+pixi run -e worker python examples/epanet_simple_model/convert_minewater.py \
+  examples/epanet_simple_model/optimization-simplified.json \
+  --start-date 2024-01-01 > candidate.json
+pixi run -e worker python examples/epanet_simple_model/main.py candidate.json
+```
+
+By default, the converter normalizes each group's initial share weights for
+every calendar month. To convert a candidate instead, pass `--monthly-shares`
+with a JSON file mapping each `YYYY-MM` to an object mapping every well node ID
+to its share. Each group's shares must sum to one. The converter checks the
+schedule, template and per-well caps and fails if the allocation is infeasible.
+The demand file and template must be alongside the problem JSON.
+
+This prepares a standalone candidate; the dispatcher, simulation routing and
+EPANET connector are not yet integrated with the optimization workflow.
+
 ### 2. Execution modes
 
 The toolbox supports two execution modes for running simulations:

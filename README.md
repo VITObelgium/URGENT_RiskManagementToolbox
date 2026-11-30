@@ -104,28 +104,33 @@ pixi install
 #### OPEN-DARTS
 - OpenDarts (1.1.3) [open_darts-1.1.3-cp312-cp312-linux_x86_64.whl] (default)
 
-#### EPANET minewater example (preparation)
+#### EPANET minewater example
 
-The minewater example includes a converter for creating a candidate payload
-for `examples/epanet_simple_model/main.py`. Give it the actual first day of
-the demand schedule; the example date below is illustrative:
+Run the end-to-end local optimization workflow with the worker environment.
+Supply the actual first day of the demand schedule; the example date below is
+illustrative:
 
 ```shell
-pixi run -e worker python examples/epanet_simple_model/convert_minewater.py \
+pixi run -e worker python examples/epanet_simple_model/workflow.py \
   examples/epanet_simple_model/optimization-simplified.json \
-  --start-date 2024-01-01 > candidate.json
-pixi run -e worker python examples/epanet_simple_model/main.py candidate.json
+  --start-date 2024-01-01
 ```
 
-By default, the converter normalizes each group's initial share weights for
-every calendar month. To convert a candidate instead, pass `--monthly-shares`
-with a JSON file mapping each `YYYY-MM` to an object mapping every well node ID
-to its share. Each group's shares must sum to one. The converter checks the
-schedule, template and per-well caps and fails if the allocation is infeasible.
-The demand file and template must be alongside the problem JSON.
+The workflow builds the baseline from the configured initial share weights,
+uses the toolbox PSO optimizer, projects each monthly allocation onto the
+per-well rate-cap constraints, and evaluates candidates concurrently with
+`runepanet`. It writes only the best objective results to
+`optimization-results.json` beside the problem config by default; pass
+`--output <path>` to choose another file. The converted baseline payload is
+also saved to `minewater-candidate.json` beside the config; use
+`--candidate-output <path>` to change its location. Progress messages report
+preparation, generation, candidate completion, and output writing. It also
+supports `run_mode: "evaluation"` to evaluate the baseline allocation once.
 
-This prepares a standalone candidate; the dispatcher, simulation routing and
-EPANET connector are not yet integrated with the optimization workflow.
+This script runs simulations locally in a thread pool; it does not yet route
+EPANET cases through the toolbox's gRPC simulation service. The standalone
+`convert_minewater.py` and `main.py` entry points remain available for
+preparing and evaluating one candidate manually.
 
 ### 2. Execution modes
 

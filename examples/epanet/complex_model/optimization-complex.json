@@ -1,0 +1,113 @@
+{
+  "run_mode": "optimization",
+  "minewater": {
+    "epanet_template": "nieuw-model-hh4-06.inp",
+    "global_demand": {
+      "path": "minewater_global_demand.txt",
+      "warm_series": "RMT_WARM_TOTAL",
+      "cold_series": "RMT_COLD_TOTAL"
+    },
+    "warm_wells": [
+      {
+        "node_id": "HLH-GT-01",
+        "flow_pattern_id": "HLH-GT-01_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLH-GT-02",
+        "flow_pattern_id": "HLH-GT-02_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLH-GT-03",
+        "flow_pattern_id": "HLH-GT-03_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLH-GT-04",
+        "flow_pattern_id": "HLH-GT-04_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLH-GT-05",
+        "flow_pattern_id": "HLH-GT-05_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLH-GT-06",
+        "flow_pattern_id": "HLH-GT-06_flow",
+        "max_production_rate_m3_h": 200.0,
+        "max_injection_rate_m3_h": 75.0,
+        "initial_share_weight": 1.0
+      }
+    ],
+    "cold_wells": [
+      {
+        "node_id": "HLN1",
+        "flow_pattern_id": "HLN1_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLN2",
+        "flow_pattern_id": "HLN2_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLN3",
+        "flow_pattern_id": "HLN3_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLN4",
+        "flow_pattern_id": "HLN4_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLN5",
+        "flow_pattern_id": "HLN5_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      },
+      {
+        "node_id": "HLN6",
+        "flow_pattern_id": "HLN6_flow",
+        "max_production_rate_m3_h": 75.0,
+        "max_injection_rate_m3_h": 200.0,
+        "initial_share_weight": 1.0
+      }
+    ]
+  },
+  "optimization_parameters": {
+    "objectives": {
+      "net_heat_gj": "maximize"
+    },
+    "population_size": 4,
+    "max_generations": 2,
+    "max_stall_generations": 2
+  },
+  "simulation_config": {
+    "worker_count": 2,
+    "checkpoint_interval": 1,
+    "worker_simulation_timeout_seconds": 86400,
+    "server_job_timeout_seconds": 90000
+  }
+}

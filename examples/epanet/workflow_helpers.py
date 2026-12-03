@@ -39,15 +39,13 @@ class OptimizationSettings:
 
 def output_paths(
     config_path: Path,
-    model_dir: Path,
+    model_root: Path,
     output_path: Path | None,
     candidate_output_path: Path | None,
 ) -> tuple[Path, Path, Path]:
     config_path = config_path.resolve()
-    if config_path.parent != model_dir:
-        raise ValueError(
-            f"The problem JSON, EPANET template, and demand file must be in {model_dir}."
-        )
+    if not config_path.parent.is_relative_to(model_root):
+        raise ValueError(f"The model directory must be inside {model_root}.")
     result_path = (
         output_path.resolve()
         if output_path is not None

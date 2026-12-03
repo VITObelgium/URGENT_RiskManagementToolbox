@@ -204,7 +204,10 @@ def _read_report(path: Path, nodes: set[str]) -> Iterator[tuple[int, dict[str, W
             elif LINK_RESULTS.match(line):
                 in_node_table = False
             elif in_node_table and line[2:17].strip() == "Node":
-                units = [line[i:i + 10].strip().lower() for i in range(17, len(line), 10)]
+                units = [
+                    line[i : i + 10].strip().lower().replace("°c", "degc")
+                    for i in range(17, len(line), 10)
+                ]
                 try:
                     columns = units.index("m3/h"), units.index("degc")
                 except ValueError as exc:

@@ -13,6 +13,17 @@ from typing import Any
 
 from epanet_input import WellControl, read_global_demand, write_candidate_input
 
+MODEL_ROOT = Path(__file__).resolve().parent
+
+
+def _template_path(model_dir: Path) -> Path:
+    templates = sorted(model_dir.glob("*.inp"))
+    if len(templates) != 1:
+        raise ValueError(
+            f"Expected exactly one EPANET .inp template in {model_dir}, found {len(templates)}."
+        )
+    return templates[0]
+
 
 def convert_minewater(
     problem: dict[str, Any],
@@ -79,10 +90,11 @@ def convert_minewater(
             for well in wells
         ]
 
+    template = _template_path(model_dir)
     # Use the same validation as the worker, including template and rate checks.
     with TemporaryDirectory(prefix="minewater-validation-") as directory:
         write_candidate_input(
-            model_dir / "optimization-simplified.inp",
+            template,
             Path(directory) / "candidate.inp",
             warm_wells=controls(warm_wells),
             cold_wells=controls(cold_wells),
@@ -91,7 +103,14 @@ def convert_minewater(
             monthly_shares=monthly_shares,
         )
 
+    try:
+        relative_model_dir = model_dir.relative_to(MODEL_ROOT)
+    except ValueError:
+        relative_model_dir = Path(".")
+
     return {
+        "model_dir": str(relative_model_dir),
+        "epanet_template": template.name,
         "warm_wells": warm_wells,
         "cold_wells": cold_wells,
         "global_demand": demand_config,

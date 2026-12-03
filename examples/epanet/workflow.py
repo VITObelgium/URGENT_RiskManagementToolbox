@@ -38,13 +38,14 @@ def run_workflow(
     config_path, result_path, candidate_path = helpers.output_paths(
         config_path, MODEL_DIR, output_path, candidate_output_path
     )
+    model_dir = config_path.parent
     problem = helpers.load_problem(config_path)
 
     logger.info("Building baseline candidate and validating the EPANET inputs.")
-    payload = convert_minewater(problem, MODEL_DIR, start_date)
+    payload = convert_minewater(problem, model_dir, start_date)
     helpers.write_json(payload, candidate_path)
     logger.info("Wrote converted candidate payload to {}.", candidate_path)
-    caps = helpers.share_caps(payload, MODEL_DIR)
+    caps = helpers.share_caps(payload, model_dir)
     keys = helpers.variable_keys(payload)
     objectives = problem.get("optimization_parameters", {}).get("objectives") or {}
     if set(objectives) != {"net_heat_gj"}:

@@ -5,7 +5,8 @@ Run as: python -u main.py candidate.json
 The worker JSON contains warm_wells and cold_wells (lists of well definitions),
 global_demand (path relative to the model directory, with required warm_series
 and cold_series names), month_for_day (one string key per simulated day), and
-monthly_shares (month key -> EPANET node ID -> decoded share).
+monthly_shares (month key -> EPANET node ID -> decoded share). The optional
+epanet_template and model_dir fields select the local model files.
 """
 
 from __future__ import annotations
@@ -23,20 +24,20 @@ from tempfile import TemporaryDirectory
 from epanet_input import WellControl, read_global_demand, write_candidate_input
 from heat import HeatEnergy, calculate_heat_energy
 
-TEMPLATE_NAME = "optimization-simplified.inp"
 REPORT_NAME = "report.rpt"
 OBJECTIVE_NAME = "net_heat_gj"
 LOG_TAIL_BYTES = 4096
+MODEL_ROOT = Path(__file__).resolve().parent
 
 
 def evaluate_candidate(payload_path: Path) -> HeatEnergy:
 
-    model_dir = Path(__file__).resolve().parent
     with payload_path.open(encoding="utf-8-sig") as stream:
         candidate = json.load(stream)
     if not isinstance(candidate, dict):
         raise ValueError("Expected a candidate JSON object.")
 
+    model_dir = _model_directory(candidate)
     warm_wells = [_well_control(well) for well in candidate["warm_wells"]]
     cold_wells = [_well_control(well) for well in candidate["cold_wells"]]
     demand_config = candidate["global_demand"]
@@ -54,10 +55,17 @@ def evaluate_candidate(payload_path: Path) -> HeatEnergy:
     if executable is None:
         raise FileNotFoundError("runepanet was not found on the worker's PATH.")
 
+    template_name = candidate.get("epanet_template")
+    if template_name is None:
+        template_name = _template_name(model_dir)
+    template_path = Path(template_name)
+    if template_path.is_absolute() or len(template_path.parts) != 1:
+        raise ValueError("The EPANET template must be a filename in the model directory.")
+
     with TemporaryDirectory(prefix="minewater-") as directory:
         run_dir = Path(directory)
         candidate_inp = write_candidate_input(
-            model_dir / TEMPLATE_NAME,
+            model_dir / template_path,
             run_dir / "candidate.inp",
             warm_wells=warm_wells,
             cold_wells=cold_wells,
@@ -72,6 +80,25 @@ def evaluate_candidate(payload_path: Path) -> HeatEnergy:
             [well.node_id for well in cold_wells],
             run_directory=run_dir,
         )
+
+
+def _model_directory(candidate: dict) -> Path:
+    relative_path = Path(candidate.get("model_dir", "simple_model"))
+    if relative_path.is_absolute():
+        raise ValueError("The model_dir must be relative to the EPANET example directory.")
+    model_dir = (MODEL_ROOT / relative_path).resolve()
+    if not model_dir.is_relative_to(MODEL_ROOT):
+        raise ValueError("The model_dir must stay inside the EPANET example directory.")
+    return model_dir
+
+
+def _template_name(model_dir: Path) -> str:
+    templates = sorted(model_dir.glob("*.inp"))
+    if len(templates) != 1:
+        raise ValueError(
+            f"Expected exactly one EPANET .inp template in {model_dir}, found {len(templates)}."
+        )
+    return templates[0].name
 
 
 def _well_control(well: dict) -> WellControl:

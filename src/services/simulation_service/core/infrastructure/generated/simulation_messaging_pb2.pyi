@@ -75,11 +75,13 @@ class _SimulatorEnumTypeWrapper(
     DESCRIPTOR: google.protobuf.descriptor.EnumDescriptor
     SIMULATOR_UNSPECIFIED: _Simulator.ValueType
     OPENDARTS: _Simulator.ValueType
+    EPANET: _Simulator.ValueType
 
 class Simulator(_Simulator, metaclass=_SimulatorEnumTypeWrapper): ...
 
 SIMULATOR_UNSPECIFIED: Simulator.ValueType
 OPENDARTS: Simulator.ValueType
+EPANET: Simulator.ValueType
 Global___Simulator: typing_extensions.TypeAlias = Simulator
 
 class _ModelStatus:
@@ -106,10 +108,19 @@ Global___ModelStatus: typing_extensions.TypeAlias = ModelStatus
 class SimulationInput(google.protobuf.message.Message):
     DESCRIPTOR: google.protobuf.descriptor.Descriptor
     WELLS_FIELD_NUMBER: builtins.int
+    EPANET_CANDIDATE_FIELD_NUMBER: builtins.int
     wells: builtins.str
+    epanet_candidate: builtins.str
 
-    def __init__(self, *, wells: builtins.str = ...) -> None: ...
-    def ClearField(self, field_name: typing.Literal["wells", b"wells"]) -> None: ...
+    def __init__(
+        self, *, wells: builtins.str = ..., epanet_candidate: builtins.str = ...
+    ) -> None: ...
+    def ClearField(
+        self,
+        field_name: typing.Literal[
+            "epanet_candidate", b"epanet_candidate", "wells", b"wells"
+        ],
+    ) -> None: ...
 
 Global___SimulationInput: typing_extensions.TypeAlias = SimulationInput
 
@@ -210,6 +221,10 @@ class Simulation(google.protobuf.message.Message):
     INPUT_FIELD_NUMBER: builtins.int
     RESULT_FIELD_NUMBER: builtins.int
     CONTROL_VECTOR_FIELD_NUMBER: builtins.int
+    SIMULATOR_FIELD_NUMBER: builtins.int
+    STATUS_FIELD_NUMBER: builtins.int
+    simulator: Global___Simulator.ValueType
+    status: Global___JobStatus.ValueType
 
     @property
     def input(self) -> Global___SimulationInput: ...
@@ -223,6 +238,8 @@ class Simulation(google.protobuf.message.Message):
         input: Global___SimulationInput | None = ...,
         result: Global___SimulationResult | None = ...,
         control_vector: Global___SimulationControlVector | None = ...,
+        simulator: Global___Simulator.ValueType = ...,
+        status: Global___JobStatus.ValueType = ...,
     ) -> None: ...
     def HasField(
         self,
@@ -233,7 +250,16 @@ class Simulation(google.protobuf.message.Message):
     def ClearField(
         self,
         field_name: typing.Literal[
-            "control_vector", b"control_vector", "input", b"input", "result", b"result"
+            "control_vector",
+            b"control_vector",
+            "input",
+            b"input",
+            "result",
+            b"result",
+            "simulator",
+            b"simulator",
+            "status",
+            b"status",
         ],
     ) -> None: ...
 

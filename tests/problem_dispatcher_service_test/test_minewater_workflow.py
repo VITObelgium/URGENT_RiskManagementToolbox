@@ -1,22 +1,75 @@
 from datetime import date
 import json
 from pathlib import Path
+import shutil
+import socket
 import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from loguru import logger
+import pytest
 
 
-MODEL_DIR = Path(__file__).resolve().parents[2] / "examples" / "epanet_simple_model"
-sys.path.insert(0, str(MODEL_DIR))
+EXAMPLE_DIR = Path(__file__).resolve().parents[2] / "examples" / "epanet"
+MODEL_DIR = EXAMPLE_DIR / "simple_model"
+sys.path.insert(0, str(EXAMPLE_DIR))
 try:
     import workflow
     import workflow_helpers
 finally:
-    sys.path.remove(str(MODEL_DIR))
+    sys.path.remove(str(EXAMPLE_DIR))
+
+
+@pytest.mark.skipif(shutil.which("runepanet") is None, reason="requires runepanet")
+def test_workflow_runs_epanet_on_the_simulation_cluster(tmp_path, monkeypatch):
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    for filename in ("main.py", "epanet_input.py", "heat.py"):
+        shutil.copyfile(EXAMPLE_DIR / filename, tmp_path / filename)
+    template = MODEL_DIR / "optimization-simplified.inp"
+    (model_dir / template.name).write_text(
+        template.read_text(encoding="utf-8").replace(
+            "Duration 219144:00:00", "Duration 24:00:00"
+        ),
+        encoding="utf-8",
+    )
+    problem = json.loads(
+        (MODEL_DIR / "optimization-simplified.json").read_text(encoding="utf-8")
+    )
+    demand = problem["minewater"]["global_demand"]
+    rates = workflow_helpers.read_global_demand(
+        MODEL_DIR / demand["path"],
+        warm_series=demand["warm_series"],
+        cold_series=demand["cold_series"],
+    )
+    (model_dir / demand["path"]).write_text(
+        f"{demand['warm_series']} {rates.warm_m3_h[0]}\n"
+        f"{demand['cold_series']} {rates.cold_m3_h[0]}\n",
+        encoding="utf-8",
+    )
+    problem["optimization_parameters"].update(population_size=3, max_generations=1)
+    config_path = model_dir / "problem.json"
+    config_path.write_text(json.dumps(problem), encoding="utf-8")
+
+    monkeypatch.setattr(workflow, "MODEL_DIR", tmp_path)
+    converter_module = sys.modules[workflow.convert_minewater.__module__]
+    monkeypatch.setattr(converter_module, "MODEL_ROOT", tmp_path)
+    monkeypatch.setenv("URGENT_RUN_ID", f"epanet-test-{uuid4().hex}")
+    monkeypatch.delenv("SIM_MODEL_DIR", raising=False)
+    with socket.socket() as sock:
+        sock.bind(("localhost", 0))
+        monkeypatch.setenv("SERVER_PORT", str(sock.getsockname()[1]))
+
+    result = workflow.run_workflow(config_path, date(2024, 1, 1))
+    assert set(result) == {"net_heat_gj"}
+    assert result["net_heat_gj"] > 0
+    assert result == json.loads(
+        (model_dir / "optimization-results.json").read_text(encoding="utf-8")
+    )
 
 
 class MinewaterWorkflowTest(unittest.TestCase):
@@ -168,6 +221,8 @@ class MinewaterWorkflowTest(unittest.TestCase):
         self.assertEqual(
             set(converted_candidate),
             {
+                "model_dir",
+                "epanet_template",
                 "warm_wells",
                 "cold_wells",
                 "global_demand",

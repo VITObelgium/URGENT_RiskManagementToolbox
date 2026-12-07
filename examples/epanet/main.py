@@ -31,7 +31,6 @@ MODEL_ROOT = Path(__file__).resolve().parent
 
 
 def evaluate_candidate(payload_path: Path) -> HeatEnergy:
-
     with payload_path.open(encoding="utf-8-sig") as stream:
         candidate = json.load(stream)
     if not isinstance(candidate, dict):
@@ -45,7 +44,9 @@ def evaluate_candidate(payload_path: Path) -> HeatEnergy:
     if missing_series:
         fields = ", ".join(sorted(missing_series))
         raise ValueError(f"Missing required fields in global_demand: {fields}.")
-    demand_path = model_dir / demand_config["path"]
+    demand_path = (model_dir / demand_config["path"]).resolve()
+    if not demand_path.is_relative_to(model_dir):
+        raise ValueError("The global demand file must be inside the model directory.")
     daily_demand = read_global_demand(
         demand_path,
         warm_series=demand_config["warm_series"],
@@ -60,7 +61,9 @@ def evaluate_candidate(payload_path: Path) -> HeatEnergy:
         template_name = _template_name(model_dir)
     template_path = Path(template_name)
     if template_path.is_absolute() or len(template_path.parts) != 1:
-        raise ValueError("The EPANET template must be a filename in the model directory.")
+        raise ValueError(
+            "The EPANET template must be a filename in the model directory."
+        )
 
     with TemporaryDirectory(prefix="minewater-") as directory:
         run_dir = Path(directory)
@@ -85,7 +88,9 @@ def evaluate_candidate(payload_path: Path) -> HeatEnergy:
 def _model_directory(candidate: dict) -> Path:
     relative_path = Path(candidate.get("model_dir", "simple_model"))
     if relative_path.is_absolute():
-        raise ValueError("The model_dir must be relative to the EPANET example directory.")
+        raise ValueError(
+            "The model_dir must be relative to the EPANET example directory."
+        )
     model_dir = (MODEL_ROOT / relative_path).resolve()
     if not model_dir.is_relative_to(MODEL_ROOT):
         raise ValueError("The model_dir must stay inside the EPANET example directory.")
@@ -146,7 +151,9 @@ def _run_epanet(executable: Path, candidate_inp: Path, run_dir: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("candidate_json", type=Path, help="JSON payload from the worker")
+    parser.add_argument(
+        "candidate_json", type=Path, help="JSON payload from the worker"
+    )
     args = parser.parse_args()
     try:
         heat = evaluate_candidate(args.candidate_json)
@@ -158,7 +165,7 @@ def main() -> int:
 
     print(f"Gross heat: {heat.gross_heat_gj:.6f} GJ")
     print(f"Gross cooling: {heat.gross_cooling_gj:.6f} GJ")
-    print(f"EpanetConnector: Type:{OBJECTIVE_NAME}, Value:{heat.net_heat_gj:.12f}")
+    print(f"EpanetConnector: Type:{OBJECTIVE_NAME}, Value:{heat.net_heat_gj!r}")
     return 0
 
 

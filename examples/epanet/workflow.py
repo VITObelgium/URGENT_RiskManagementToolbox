@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
 import sys
 from typing import Any
 
+import grpc
 from loguru import logger
 
 MODEL_DIR = Path(__file__).resolve().parent
@@ -34,7 +36,7 @@ def run_workflow(
     output_path: Path | None = None,
     candidate_output_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Run evaluation or PSO locally, evaluating each candidate with the EPANET worker."""
+    """Run evaluation or PSO using the simulation service and EPANET workers."""
     config_path, result_path, candidate_path = helpers.output_paths(
         config_path, MODEL_DIR, output_path, candidate_output_path
     )
@@ -52,26 +54,40 @@ def run_workflow(
         raise ValueError("The workflow supports only the net_heat_gj objective.")
     strategy = OptimizationStrategy(objectives["net_heat_gj"])
     run_mode = RunMode(problem.get("run_mode", RunMode.Optimization.value))
-    evaluate = evaluator or helpers.evaluate_payload
-
-    if run_mode == RunMode.Evaluation:
-        results = helpers.evaluate_baseline(payload, evaluate)
-    else:
-        results = run_optimization(problem, payload, keys, caps, strategy, evaluate)
+    settings = (
+        helpers.optimization_settings(problem)
+        if run_mode == RunMode.Optimization
+        else None
+    )
+    workers = (
+        helpers.simulation_workers(
+            problem,
+            settings.worker_count if settings is not None else 1,
+            helpers.model_archive(payload, MODEL_DIR, model_dir),
+        )
+        if evaluator is None
+        else nullcontext()
+    )
+    with workers:
+        if settings is None:
+            results = helpers.evaluate_baseline(payload, evaluator)
+        else:
+            results = run_optimization(
+                settings, payload, keys, caps, strategy, evaluator
+            )
 
     helpers.write_results(results, result_path)
     return results
 
 
 def run_optimization(
-    problem: dict[str, Any],
+    settings: helpers.OptimizationSettings,
     payload: dict[str, Any],
     keys: list[tuple[str, str]],
     caps: dict[tuple[str, str], float],
     strategy: OptimizationStrategy,
-    evaluator: helpers.ObjectiveEvaluator,
+    evaluator: helpers.ObjectiveEvaluator | None,
 ) -> dict[str, float]:
-    settings = helpers.optimization_settings(problem)
     logger.info(
         "Starting PSO optimization: population={}, max generations={}, workers={}.",
         settings.population_size,
@@ -146,6 +162,8 @@ def main() -> int:
         )
     except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         parser.exit(1, f"Minewater workflow failed: {exc}\n")
+    except grpc.RpcError as exc:
+        parser.exit(1, f"Minewater simulation service failed: {exc}\n")
     return 0
 
 

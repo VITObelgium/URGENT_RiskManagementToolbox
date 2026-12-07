@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from io import BytesIO
 import json
 import math
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, Callable
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 from loguru import logger
 
 from services.shared import Boundaries
+from services.simulation_service import (
+    SimulationService,
+    simulation_process_context_manager,
+)
 from services.solution_updater_service import SolutionUpdaterService
 
 from epanet_input import read_global_demand
-from main import evaluate_candidate
 
 ObjectiveEvaluator = Callable[[dict[str, Any]], float]
 LOG_FORMAT = (
@@ -82,21 +88,62 @@ def optimization_settings(problem: dict[str, Any]) -> OptimizationSettings:
     max_stall_generations = int(parameters.get("max_stall_generations", 10))
     if max_generations < 1 or max_stall_generations < 1:
         raise ValueError("Generation limits must be positive integers.")
-    simulation_config = problem.get("simulation_config", {})
-    worker_count = int(simulation_config.get("worker_count", 1))
-    if worker_count < 1:
-        raise ValueError("worker_count must be a positive integer.")
-    timeout = int(simulation_config.get("worker_simulation_timeout_seconds", 900))
-    if timeout < 1:
-        raise ValueError("worker_simulation_timeout_seconds must be positive.")
-    os.environ["WORKER_SIMULATION_TIMEOUT_SECONDS"] = str(timeout)
     return OptimizationSettings(
         population_size=population_size,
         max_generations=max_generations,
         max_stall_generations=max_stall_generations,
-        worker_count=min(worker_count, population_size),
+        worker_count=min(simulation_worker_count(problem), population_size),
         seed=parameters.get("seed"),
     )
+
+
+def simulation_worker_count(problem: dict[str, Any]) -> int:
+    count = int(problem.get("simulation_config", {}).get("worker_count", 1))
+    if count < 1:
+        raise ValueError("worker_count must be a positive integer.")
+    return count
+
+
+def model_archive(payload: dict[str, Any], model_root: Path, model_dir: Path) -> bytes:
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+        for filename in ("main.py", "epanet_input.py", "heat.py"):
+            archive.write(model_root / filename, filename)
+        for filename in (payload["epanet_template"], payload["global_demand"]["path"]):
+            path = model_dir / filename
+            archive.write(path, path.relative_to(model_root).as_posix())
+    return buffer.getvalue()
+
+
+@contextmanager
+def simulation_workers(
+    problem: dict[str, Any], worker_count: int, archive: bytes
+) -> Iterator[None]:
+    config = problem.get("simulation_config", {})
+    worker_timeout = int(config.get("worker_simulation_timeout_seconds", 900))
+    server_timeout = int(config.get("server_job_timeout_seconds", 3600))
+    if worker_timeout < 1 or server_timeout < worker_timeout:
+        raise ValueError(
+            "The worker timeout must be positive and the server timeout must "
+            "be at least as long as the worker timeout."
+        )
+    runtime_env = {
+        "OPEN_DARTS_RUNNER": "thread",
+        "WORKER_SIMULATION_TIMEOUT_SECONDS": str(worker_timeout),
+        "SERVER_JOB_TIMEOUT_SECONDS": str(server_timeout),
+    }
+    old_env = {key: os.environ.get(key) for key in runtime_env}
+    os.environ.update(runtime_env)
+    try:
+        with simulation_process_context_manager(worker_count=worker_count):
+            SimulationService.transfer_simulation_model(archive)
+            yield
+    finally:
+        for key, old_value in old_env.items():
+            if old_value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = old_value
 
 
 def variable_keys(payload: dict[str, Any]) -> list[tuple[str, str]]:
@@ -225,23 +272,15 @@ def key(month: str, node_id: str) -> str:
     return f"monthly_shares#{month}#{node_id}"
 
 
-def evaluate_payload(payload: dict[str, Any]) -> float:
-    with TemporaryDirectory(prefix="minewater-candidate-") as directory:
-        candidate_path = Path(directory) / "candidate.json"
-        candidate_path.write_text(
-            json.dumps(payload, allow_nan=False), encoding="utf-8"
-        )
-        return evaluate_candidate(candidate_path).net_heat_gj
-
-
 def evaluate_candidates(
     candidates: list[dict[str, Any]],
-    evaluator: ObjectiveEvaluator,
+    evaluator: ObjectiveEvaluator | None,
     worker_count: int,
     generation: int,
     generation_count: int,
+    *,
+    control_vectors: list[dict[str, float]] | None = None,
 ) -> list[float]:
-    scores = [0.0] * len(candidates)
     logger.info(
         "Generation {}/{}: evaluating {} candidate(s) with {} worker(s).",
         generation,
@@ -249,6 +288,32 @@ def evaluate_candidates(
         len(candidates),
         worker_count,
     )
+    if evaluator is None:
+        vectors = (
+            control_vectors if control_vectors is not None else [{} for _ in candidates]
+        )
+        response = SimulationService.process_request(
+            {
+                "simulation_cases": [
+                    {
+                        "epanet_candidate": candidate,
+                        "control_vector": vector,
+                        "results": {},
+                    }
+                    for candidate, vector in zip(candidates, vectors, strict=True)
+                ]
+            }
+        )
+        scores = []
+        for case, vector in zip(response.simulation_cases, vectors, strict=True):
+            if case.control_vector != vector or "net_heat_gj" not in case.results:
+                raise RuntimeError(
+                    "Simulation service returned an invalid EPANET result."
+                )
+            scores.append(case.results["net_heat_gj"])
+        return scores
+
+    scores = [0.0] * len(candidates)
     with ThreadPoolExecutor(max_workers=worker_count) as executor:
         futures = {
             executor.submit(evaluator, candidate): index
@@ -267,7 +332,7 @@ def evaluate_candidates(
 
 
 def evaluate_baseline(
-    payload: dict[str, Any], evaluator: ObjectiveEvaluator
+    payload: dict[str, Any], evaluator: ObjectiveEvaluator | None
 ) -> dict[str, float]:
     logger.info("Evaluation mode: evaluating the baseline candidate.")
     scores = evaluate_candidates(
@@ -305,7 +370,7 @@ def evaluate_generation(
     payload: dict[str, Any],
     keys: list[tuple[str, str]],
     caps: dict[tuple[str, str], float],
-    evaluator: ObjectiveEvaluator,
+    evaluator: ObjectiveEvaluator | None,
     settings: OptimizationSettings,
     generation: int,
 ) -> list[float]:
@@ -319,6 +384,7 @@ def evaluate_generation(
         settings.worker_count,
         generation,
         settings.max_generations,
+        control_vectors=control_vectors,
     )
     if any(not math.isfinite(score) for score in scores):
         raise ValueError("EPANET returned a non-finite net_heat_gj objective.")

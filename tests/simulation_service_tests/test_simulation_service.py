@@ -7,6 +7,10 @@ import pytest
 from services.simulation_service.core.service.simulation_service import (
     SimulationService,
 )
+from services.simulation_service.core.infrastructure.generated import (
+    simulation_messaging_pb2 as sm,
+)
+from services.simulation_service.core.models import EpanetSimulationCase
 
 
 @patch(
@@ -164,3 +168,18 @@ def test__from_grpc(mock_str_to_json):
     assert result.wells is not None
     assert result.results is not None
     assert result.control_vector == {"x": 1}
+
+
+@pytest.mark.parametrize("status", [sm.JobStatus.FAILED, sm.JobStatus.TIMEOUT])
+def test_epanet_failure_does_not_return_default_scores(status):
+    case = EpanetSimulationCase(
+        epanet_candidate={"monthly_shares": {}},
+        control_vector={},
+        results={"net_heat_gj": 0.0},
+    )
+    message = SimulationService._to_grpc(case)
+    assert message.simulator == sm.Simulator.EPANET
+    message.status = status
+
+    with pytest.raises(RuntimeError, match=sm.JobStatus.Name(status)):
+        SimulationService._from_grpc(message)

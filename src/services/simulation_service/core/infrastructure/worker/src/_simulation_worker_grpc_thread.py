@@ -21,6 +21,7 @@ from services.simulation_service.core.connectors.common import (
     SimulationResults,
     SimulationStatus,
 )
+from services.simulation_service.core.connectors.epanet import EpanetConnector
 from services.simulation_service.core.connectors.factory import ConnectorFactory
 from services.simulation_service.core.infrastructure.worker.src.utils import (
     compute_worker_temp_dir,
@@ -58,12 +59,25 @@ def _run_simulator(
 
     user_cost_function = json.loads(simulation_job.simulation.result.result)
 
-    tf = tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".json")
+    tf = tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", delete=False, suffix=".json"
+    )
+    tf_path = tf.name
     try:
-        json.dump(simulation_job.simulation.input.wells, tf)
-        tf.flush()
-        tf_path = tf.name
-        tf.close()
+        with tf:
+            if isinstance(connector, EpanetConnector):
+                tf.write(simulation_job.simulation.input.epanet_candidate)
+            else:
+                json.dump(simulation_job.simulation.input.wells, tf)
+
+        if isinstance(connector, EpanetConnector):
+            model_root = os.environ.get("SIM_MODEL_DIR")
+            return connector.run(
+                tf_path,
+                user_cost_function,
+                stop=stop_flag,
+                model_dir=Path(model_root) if model_root else working_dir,
+            )
 
         env_patch: dict[str, str] = {}
         if working_dir is not None:

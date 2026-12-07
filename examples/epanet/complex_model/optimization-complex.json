@@ -105,7 +105,7 @@
     "max_stall_generations": 2
   },
   "simulation_config": {
-    "worker_count": 2,
+    "worker_count": 8,
     "checkpoint_interval": 1,
     "worker_simulation_timeout_seconds": 86400,
     "server_job_timeout_seconds": 90000

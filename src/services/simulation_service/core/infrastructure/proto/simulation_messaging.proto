@@ -4,6 +4,7 @@ package simulation_messaging;
 
 message SimulationInput{
   string wells = 1;
+  string epanet_candidate = 2;
 }
 
 message SimulationControlVector{
@@ -28,6 +29,7 @@ enum JobStatus{
 enum Simulator{
   SIMULATOR_UNSPECIFIED = 0;
   OPENDARTS = 1;
+  EPANET = 2;
 }
 
 message SimulationJob{
@@ -51,6 +53,8 @@ message Simulation {
   SimulationInput input = 1;
   SimulationResult result = 2;
   SimulationControlVector control_vector = 3;
+  Simulator simulator = 4;
+  JobStatus status = 5;
 }
 
 message Simulations{

@@ -10,16 +10,17 @@ import unittest
 from unittest.mock import patch
 
 
-MODEL_DIR = Path(__file__).resolve().parents[2] / "examples" / "epanet_simple_model"
-sys.path.insert(0, str(MODEL_DIR))
+EXAMPLE_DIR = Path(__file__).resolve().parents[2] / "examples" / "epanet"
+MODEL_DIR = EXAMPLE_DIR / "simple_model"
+sys.path.insert(0, str(EXAMPLE_DIR))
 try:
     spec = importlib.util.spec_from_file_location(
-        "convert_minewater", MODEL_DIR / "convert_minewater.py"
+        "convert_minewater", EXAMPLE_DIR / "convert_minewater.py"
     )
     converter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(converter)
 finally:
-    sys.path.remove(str(MODEL_DIR))
+    sys.path.remove(str(EXAMPLE_DIR))
 
 
 class MinewaterConverterTest(unittest.TestCase):
@@ -93,7 +94,9 @@ class MinewaterConverterTest(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(
-                sys, "argv", ["convert_minewater.py", str(config), "--start-date", "2024-02-28"]
+                sys,
+                "argv",
+                ["convert_minewater.py", str(config), "--start-date", "2024-02-28"],
             ),
             patch.object(sys, "stdout", output),
         ):
@@ -103,7 +106,9 @@ class MinewaterConverterTest(unittest.TestCase):
 
     def test_rejects_missing_month_and_exceeded_cap(self):
         with self.assertRaisesRegex(ValueError, "cover exactly"):
-            converter.convert_minewater(self.problem, self.model_dir, date(2024, 2, 28), {})
+            converter.convert_minewater(
+                self.problem, self.model_dir, date(2024, 2, 28), {}
+            )
         problem = copy.deepcopy(self.problem)
         problem["minewater"]["warm_wells"][1]["max_production_rate_m3_h"] = 20
         with self.assertRaisesRegex(ValueError, "exceeds its cap"):
@@ -120,15 +125,15 @@ class MinewaterConverterTest(unittest.TestCase):
             converter.convert_minewater(problem, self.model_dir, date(2024, 2, 28))
 
     def test_example_payload_is_accepted_by_model_entry_point(self):
-        sys.path.insert(0, str(MODEL_DIR))
+        sys.path.insert(0, str(EXAMPLE_DIR))
         try:
             spec = importlib.util.spec_from_file_location(
-                "minewater_main", MODEL_DIR / "main.py"
+                "minewater_main", EXAMPLE_DIR / "main.py"
             )
             model = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(model)
         finally:
-            sys.path.remove(str(MODEL_DIR))
+            sys.path.remove(str(EXAMPLE_DIR))
         problem = json.loads(
             (MODEL_DIR / "optimization-simplified.json").read_text(encoding="utf-8")
         )

@@ -106,13 +106,13 @@ pixi install
 
 #### EPANET minewater example
 
-Run the end-to-end local optimization workflow with the worker environment.
+Run the optimization workflow with the worker environment.
 Supply the actual first day of the demand schedule; the example date below is
 illustrative:
 
 ```shell
-pixi run -e worker python examples/epanet_simple_model/workflow.py \
-  examples/epanet_simple_model/optimization-simplified.json \
+pixi run -e worker python examples/epanet/workflow.py \
+  examples/epanet/simple_model/optimization-simplified.json \
   --start-date 2024-01-01
 ```
 
@@ -124,11 +124,16 @@ per-well rate-cap constraints, and evaluates candidates concurrently with
 `--output <path>` to choose another file. The converted baseline payload is
 also saved to `minewater-candidate.json` beside the config; use
 `--candidate-output <path>` to change its location. Progress messages report
-preparation, generation, candidate completion, and output writing. It also
+preparation, server and worker progress, and output writing. It also
 supports `run_mode: "evaluation"` to evaluate the baseline allocation once.
 
-This script runs simulations locally in a thread pool; it does not yet route
-EPANET cases through the toolbox's gRPC simulation service. The standalone
+The workflow still prepares candidates locally, then transfers the model files
+to the toolbox's local gRPC simulation server. It submits each generation as
+a batch; workers take one candidate at a time and return its `net_heat_gj`
+score. Optimization uses `simulation_config.worker_count` (capped at the
+population size); evaluation uses one worker. Each worker needs `runepanet`
+on its `PATH`, as provided by the Pixi worker environment. EPANET jobs do not
+load the OpenDARTS connector or its SciPy dependency. The standalone
 `convert_minewater.py` and `main.py` entry points remain available for
 preparing and evaluating one candidate manually.
 

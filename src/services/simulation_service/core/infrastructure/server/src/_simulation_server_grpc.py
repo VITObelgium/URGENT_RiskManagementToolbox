@@ -57,18 +57,22 @@ class SimulationMessagingHandler(sm_grpc.SimulationMessagingServicer):
 
     def _schedule_timeout(self, job_id: int) -> None:
         def _on_timeout() -> None:
-            if job_id not in self._running_jobs:
+            simulation = self._running_jobs.pop(job_id, None)
+            if simulation is None:
                 return
             logger.warning(
                 "Job %d timed out after %.1fs", job_id, self._job_timeout_seconds
             )
             self._completed_jobs[job_id] = sm.SimulationJob(
-                simulation=sm.Simulation(),
+                simulation=(
+                    simulation
+                    if simulation.simulator == sm.Simulator.EPANET
+                    else sm.Simulation()
+                ),
                 status=sm.JobStatus.TIMEOUT,
                 worker_id="server-timeout",
                 job_id=job_id,
             )
-            self._running_jobs.pop(job_id, None)
             self._timeout_handles.pop(job_id, None)
             self._job_event.set()
 
@@ -222,7 +226,12 @@ class SimulationMessagingHandler(sm_grpc.SimulationMessagingServicer):
             logger.info("All %d simulation(s) completed successfully", success_count)
 
         sorted_jobs = sorted(self._completed_jobs.items(), key=lambda x: x[0])
-        simulations = [job.simulation for _, job in sorted_jobs]
+        simulations = []
+        for _, job in sorted_jobs:
+            simulation = job.simulation
+            if simulation.simulator == sm.Simulator.EPANET:
+                simulation.status = job.status
+            simulations.append(simulation)
         logger.info("Returning %d completed simulation(s).", len(simulations))
         return sm.Simulations(simulations=simulations)
 
@@ -279,7 +288,7 @@ class SimulationMessagingHandler(sm_grpc.SimulationMessagingServicer):
                 simulation=simulation,
                 status=sm.JobStatus.NEW,
                 worker_id=worker_id,
-                simulator=sm.Simulator.OPENDARTS,
+                simulator=simulation.simulator or sm.Simulator.OPENDARTS,
                 job_id=job_id,
             )
 

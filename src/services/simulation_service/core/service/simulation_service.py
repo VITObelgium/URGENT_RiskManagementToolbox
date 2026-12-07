@@ -10,6 +10,7 @@ from services.simulation_service.core.infrastructure.generated import (
     simulation_messaging_pb2 as sm,
 )
 from services.simulation_service.core.models import (
+    EpanetSimulationCase,
     SimulationCase,
     SimulationServiceRequest,
     SimulationServiceResponse,
@@ -115,8 +116,8 @@ class SimulationService:
 
     @staticmethod
     def _perform_simulations_on_cluster(
-        cases: Sequence[SimulationCase],
-    ) -> Sequence[SimulationCase]:
+        cases: Sequence[SimulationCase | EpanetSimulationCase],
+    ) -> Sequence[SimulationCase | EpanetSimulationCase]:
         """
         Perform simulations on the cluster and return the responses.
 
@@ -183,7 +184,7 @@ class SimulationService:
             ]
 
     @staticmethod
-    def _to_grpc(case: SimulationCase) -> sm.Simulation:
+    def _to_grpc(case: SimulationCase | EpanetSimulationCase) -> sm.Simulation:
         """
         Convert a simulation case to the gRPC format.
 
@@ -193,6 +194,17 @@ class SimulationService:
         Returns:
             sm.Simulation: The gRPC-compatible simulation object.
         """
+        if isinstance(case, EpanetSimulationCase):
+            return sm.Simulation(
+                input=sm.SimulationInput(
+                    epanet_candidate=json_to_str(case.epanet_candidate)
+                ),
+                result=sm.SimulationResult(result=json_to_str(case.results)),
+                control_vector=sm.SimulationControlVector(
+                    content=json_to_str(case.control_vector)
+                ),
+                simulator=sm.Simulator.EPANET,
+            )
         return sm.Simulation(
             input=sm.SimulationInput(wells=case.wells.model_dump_json()),
             result=sm.SimulationResult(result=json_to_str(case.results)),
@@ -202,7 +214,7 @@ class SimulationService:
         )
 
     @staticmethod
-    def _from_grpc(simulation: sm.Simulation) -> SimulationCase:
+    def _from_grpc(simulation: sm.Simulation) -> SimulationCase | EpanetSimulationCase:
         """
         Convert a gRPC simulation result back to a SimulationCase.
 
@@ -212,6 +224,17 @@ class SimulationService:
         Returns:
             SimulationCase: The simulation case object.
         """
+        if simulation.simulator == sm.Simulator.EPANET:
+            if simulation.status != sm.JobStatus.SUCCESS:
+                status = sm.JobStatus.Name(simulation.status)
+                raise RuntimeError(
+                    f"EPANET simulation failed ({status}); see simulation worker logs."
+                )
+            return EpanetSimulationCase(
+                epanet_candidate=str_to_json(simulation.input.epanet_candidate),
+                results=str_to_json(simulation.result.result),
+                control_vector=str_to_json(simulation.control_vector.content),
+            )
         return SimulationCase(
             wells=WellDesignServiceResponse(**str_to_json(simulation.input.wells)),
             results=str_to_json(simulation.result.result),
